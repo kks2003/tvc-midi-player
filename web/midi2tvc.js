@@ -262,8 +262,18 @@
     const tracks = [track(tempo, '')].concat(chans.map((ch) => track(per.get(ch), (song.names || {})[ch] || '')));
     const out = [0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, (tracks.length >> 8) & 0xFF, tracks.length & 0xFF,
       (song.division >> 8) & 0xFF, song.division & 0xFF];
-    for (const t of tracks) out.push(0x4D, 0x54, 0x72, 0x6B, (t.length >>> 24) & 0xFF, (t.length >> 16) & 0xFF, (t.length >> 8) & 0xFF, t.length & 0xFF, ...t);
-    return Uint8Array.from(out);
+    // (nagy sávoknál nem push(...t): a böngésző veremkorlátja miatt)
+    let size = out.length;
+    for (const t of tracks) size += 8 + t.length;
+    const res = new Uint8Array(size);
+    res.set(out, 0);
+    let o = out.length;
+    for (const t of tracks) {
+      res.set([0x4D, 0x54, 0x72, 0x6B, (t.length >>> 24) & 0xFF, (t.length >> 16) & 0xFF, (t.length >> 8) & 0xFF, t.length & 0xFF], o);
+      res.set(t, o + 8);
+      o += 8 + t.length;
+    }
+    return res;
   }
 
   // a hang szólam-elsőbbsége (kottaszerkesztő): CC 16 = 64..127 mindenképp szóljon (1),
@@ -852,7 +862,8 @@
     const out = [];
     let off = base + 2 * order.length;
     for (const bl of blobs) { out.push(off & 0xFF, off >> 8); off += bl.length; }
-    return out.concat(...blobs);
+    for (const bl of blobs) for (const x of bl) out.push(x);
+    return out;
   }
   function polyEnvelopeTicks(ticks, o, vmin, vmax) {
     const env = o.envelopeData;
