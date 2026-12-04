@@ -62,7 +62,11 @@ A `web/index.html` böngészőben végzi el ugyanezt, telepítés nélkül:
   lesz belőle: a 3 szólam az 1–3. csatornára (a csatorna TVC-hullámformája a
   SID-éből: háromszög, fűrész, négyszög / impulzus a kitöltés szerint), a zajos
   dobok a 10.-re, a vibrato és a csúszás hajlításként (±2 félhang). Választható
-  az alsó dal és a hossz (5 mp csend után magától véget ér). Utána minden úgy
+  az alsó dal és a hossz (5 mp csend után magától véget ér). Az alapértelmezett
+  hossz a HVSC Songlengths adatbázisából jön (`web/songlengths.txt`, a
+  `tools/songlengths.py` készíti a HVSC `Songlengths.txt`-jéből; a SID régi,
+  sidplay2-es MD5-lenyomatával, az újabb `Songlengths.md5`-höz a teljes fájl
+  MD5-jével keres); a felületen saját, újabb Songlengths-fájl is betölthető. Utána minden úgy
   megy, mint egy MIDI-nél: előnézet, kottaszerkesztő, `.cas`, forráscsomag (a
   csomagban a kész MIDI van, így a parancssori konverter is ugyanazt adja),
 - **rész kijelölése:** a zongoratekercsen húzással, az időmezőkkel vagy az
@@ -549,6 +553,8 @@ Akiktől ötletet és tudást vettünk át:
   valamint a [midiplay](https://github.com/istvan-v/midiplay) (GPL 2 vagy
   későbbi): a hangszer-burkológörbék formátuma, működése és a két mellékelt
   készlet (`envelopes/`).
+- **High Voltage SID Collection (HVSC)**: a dalok hossza (`web/songlengths.txt`
+  a HVSC `DOCUMENTS/Songlengths.txt`-jéből) a SID-átalakításhoz.
 - **Márta Krisztián (Murphy)**: auTVC 2.0, önkicsomagoló TVC programok; a
   `web/autvc-core.js` ennek böngészős változata (aPLib-formátum: Jørgen
   Ibsen, apultra: Emmanuel Marty), a nagy dalok tömörítése ezzel készül.

@@ -233,6 +233,7 @@ footer { color: var(--muted); font-size: 13px; display: grid; gap: 8px; }
 .sidrow select { max-width: 14em; }
 .sidrow input { width: 4.5em; padding: 3px 5px; }
 .sidrow .hint { flex-basis: 100%; margin: 0; }
+.sidrow #sidLenSrc { flex-basis: auto; color: var(--muted); }
 #ndDlg .ndzoom { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 #ndDlg .ndzoom button { padding: 2px 9px; }
 #ndDlg .ndzoom input[type=range] { width: 110px; accent-color: var(--accent); }
@@ -337,9 +338,10 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
           <div class="meta" id="srcMeta">Húzz ide egy .mid vagy C64 .sid fájlt, vagy válassz egyet.</div>
           <div class="sidrow" id="sidRow" hidden>
             <label for="sidSong">Alsó dal</label><select id="sidSong"></select>
-            <label for="sidSecs">Hossz</label><input id="sidSecs" type="number" min="5" max="900" value="180"> mp
+            <label for="sidSecs">Hossz</label><input id="sidSecs" type="number" min="5" max="900" value="180"> mp<span id="sidLenSrc" class="hint"></span>
             <button id="sidRedo" type="button">Átalakítás újra</button>
             <button id="sidMidiBtn" type="button" title="Az átalakított (és esetleg a kottaszerkesztőben szerkesztett) dal Standard MIDI-fájlként">MIDI letöltése</button>
+            <label class="btn" for="slFile" title="Újabb HVSC Songlengths.txt vagy Songlengths.md5 a dalok hosszához">Songlengths…</label><input id="slFile" type="file" accept=".txt,.md5,text/plain" hidden>
             <span class="hint" id="sidInfo"></span>
           </div>
           <div class="row">
@@ -1613,7 +1615,50 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     $('sidRow').hidden = true;
     loadMidi(bytes, name);
   }
-  function loadSid(first) {
+  // a HVSC Songlengths (web/songlengths.txt, vagy a felhasználó újabb fájlja): a dalok hossza
+  let slDb = null, slLoading = null, slName = 'HVSC Songlengths';
+  function songLengths() {
+    if (slDb) return Promise.resolve(slDb);
+    if (!slLoading) {
+      slLoading = fetch('songlengths.txt').then((r) => (r.ok ? r.text() : ''))
+        .then((t) => { slDb = t ? window.TvcSid.parseSongLengths(t) : new Map(); return slDb; })
+        .catch(() => { slDb = new Map(); return slDb; });
+    }
+    return slLoading;
+  }
+  $('slFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    f.text().then((t) => {
+      const db = window.TvcSid.parseSongLengths(t);
+      if (!db.size) { setStatus('Ebben a fájlban nincs Songlengths-adat.', true); return; }
+      slDb = db; slLoading = Promise.resolve(db); slName = f.name;
+      setStatus(f.name + ': ' + db.size + ' dal hossza betöltve.');
+      if (sidSrc) loadSid(false, true);
+    });
+  });
+  function loadSid(first, autoLen) {
+    if (first || autoLen) {     // az alapértelmezett hossz a Songlengths-ből (ha benne van)
+      songLengths().then((db) => {
+        const lens = window.TvcSid.lookupLength(db, sidSrc.bytes);
+        let song = +$('sidSong').value;
+        if (first) { try { song = window.TvcSid.parseSid(sidSrc.bytes).start; } catch (e) { /* lent hibát ad */ } }
+        const sec = lens && lens[Math.min(lens.length, song) - 1];
+        sidLens = lens;
+        if (sec) {
+          $('sidSecs').value = Math.max(5, Math.min(900, Math.ceil(sec)));
+          $('sidLenSrc').textContent = ' (' + slName + ': ' + fmtLen(sec) + (sec > 900 ? ', 15 percnél levágva' : '') + ')';
+        } else $('sidLenSrc').textContent = db.size ? ' (nincs a Songlengths-ben)' : '';
+        convertSid(first);
+      });
+      return;
+    }
+    convertSid(first);
+  }
+  let sidLens = null;
+  const fmtLen = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  function convertSid(first) {
     const S = window.TvcSid;
     let info;
     try { info = S.parseSid(sidSrc.bytes); } catch (e) { setStatus('A SID-fájl nem olvasható: ' + e.message, true); return; }
@@ -1622,7 +1667,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
       sel.innerHTML = '';
       for (let i = 1; i <= info.songs; i++) {
         const o = document.createElement('option');
-        o.value = i; o.textContent = i + (i === info.start ? ' (alap)' : '');
+        o.value = i; o.textContent = i + (sidLens && sidLens[i - 1] ? ' · ' + fmtLen(sidLens[i - 1]) : '') + (i === info.start ? ' (alap)' : '');
         sel.appendChild(o);
       }
       sel.value = info.start;
@@ -1659,7 +1704,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
   }
   $('midBtn').addEventListener('click', downloadMidi);
   $('sidMidiBtn').addEventListener('click', downloadMidi);
-  $('sidSong').addEventListener('change', () => { if (sidSrc) loadSid(false); });
+  $('sidSong').addEventListener('change', () => { if (sidSrc) loadSid(false, true); });
   $('fileInput').addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';
