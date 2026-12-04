@@ -1078,7 +1078,7 @@
   const DEFAULTS = {
     mode: 'arp', prio: 'high', maxNotes: 3, arpBass: false, arpSpeed: 1, polyVolume: 9, polyKnee: 10, polyMix: 'clean',
     channels: null, drums: 'synth', transpose: 0, tuning: 440.0, speed: 1.0, rate: FRAME_RATE,
-    decay: 0, decayFloor: 6, curve: 0.7, minVolume: 6, maxVolume: 15, loop: false, loopPause: 0, drumVolume: 100, gain: 100, envelopes: null, envPlayer: false, fastIrq: false, bend: false, cards: [], compress: 'auto', background: false, from: null, to: null, trim: false,
+    decay: 0, decayFloor: 6, curve: 0.7, minVolume: 6, maxVolume: 15, loop: false, loopPause: 0, drumVolume: 100, gain: 100, envelopes: null, envPlayer: false, quiet: false, fastIrq: false, bend: false, cards: [], compress: 'auto', background: false, from: null, to: null, trim: false,
     polyDiv: 19, wave: 'square', channelWave: null,     // channelWave: {csatorna (1..16): hullámforma}
   };
 
@@ -1153,7 +1153,7 @@
         ['FEAT_WAVE_PULSE12', used.has('pulse12')],
         ['FEAT_DECAY', hdecay > 0 || (r.stats.slides || 0) > 0],
         ['FEAT_WAVECHG', r.slots.length > 1], ['FEAT_LOOP', !!o.loop],
-        ['FEAT_BIGMEM', polyTablesEnd(PLAYER_EST, song.length, r.slots.length) > BIG_LIMIT], ['FEAT_ENVPLAY', envplay]]
+        ['FEAT_BIGMEM', polyTablesEnd(PLAYER_EST, song.length, r.slots.length) > BIG_LIMIT], ['FEAT_ENVPLAY', envplay], ['FEAT_SHOWOUT', !o.quiet]]
         .filter((x) => x[1]).map((x) => x[0]);
       // túl nagy: nem hiba, hogy az előnézet és a kijelölés működjön (a .cas nem készül)
       if (polyTablesEnd(PLAYER_MIN, song.length, r.slots.length) > BIG_TOP) {
@@ -1226,7 +1226,7 @@
   // POLY_FEATURES / MONO_FEATURES / features_inc
   const POLY_FEATURES = ['FEAT_DRUMS', 'FEAT_WAVE_PULSE', 'FEAT_WAVE_TRI', 'FEAT_WAVE_SAW', 'FEAT_WAVE_NOISE', 'FEAT_WAVE_SINE', 'FEAT_IRQ0038', 'FEAT_PITCH',
     'FEAT_CARDS', 'FEAT_SN', 'FEAT_SID', 'FEAT_SAA', 'FEAT_OPL', 'FEAT_FASTMIX', 'FEAT_WAVE_PULSE12',
-    'FEAT_DECAY', 'FEAT_WAVECHG', 'FEAT_LOOP', 'FEAT_BIGMEM', 'FEAT_ENVPLAY'];
+    'FEAT_DECAY', 'FEAT_WAVECHG', 'FEAT_LOOP', 'FEAT_BIGMEM', 'FEAT_ENVPLAY', 'FEAT_SHOWOUT'];
   // memória (midi2tvc.py BASIC_START .. poly_memory): a BASIC-nek BIG_LIMIT-ig; fölötte
   // a többszólamú lejátszó az U3 RAM-ot kapcsolja be (FEAT_BIGMEM, 64k-s gép)
   const BASIC_START = 0x19EF, PLAYER_EST = 3300, PLAYER_MIN = 850, BIG_LIMIT = 0xBC00, BIG_TOP = 0xFD00, LOAD_LIMIT = 42155;
@@ -1281,7 +1281,7 @@
     ['arpSpeed', '--arp-speed'], ['polyVolume', '--poly-volume'], ['polyKnee', '--poly-knee'], ['polyMix', '--poly-mix'],
     ['channels', '--channels'], ['drums', '--drums'], ['transpose', '--transpose'], ['tuning', '--tuning'],
     ['speed', '--speed'], ['decay', '--decay'], ['decayFloor', '--decay-floor'], ['curve', '--curve'],
-    ['minVolume', '--min-volume'], ['maxVolume', '--max-volume'], ['loop', '--loop'], ['loopPause', '--loop-pause'], ['drumVolume', '--drum-volume'], ['gain', '--gain'], ['fastIrq', '--fast-irq'], ['bend', '--bend'], ['cards', '--cards'], ['compress', '--compress'], ['envelopes', '--envelopes'], ['envPlayer', '--env-player'],
+    ['minVolume', '--min-volume'], ['maxVolume', '--max-volume'], ['loop', '--loop'], ['loopPause', '--loop-pause'], ['drumVolume', '--drum-volume'], ['gain', '--gain'], ['fastIrq', '--fast-irq'], ['bend', '--bend'], ['cards', '--cards'], ['compress', '--compress'], ['envelopes', '--envelopes'], ['envPlayer', '--env-player'], ['quiet', '--quiet'],
     ['background', '--background'], ['from', '--from'], ['to', '--to'], ['trim', '--trim'], ['polyDiv', '--poly-div'], ['wave', '--wave'], ['channelWave', '--channel-wave'],
   ];
   function cliArgs(opts) {

@@ -134,6 +134,12 @@ start:
             ex af, af'
             push af
             ex af, af'
+            IF FEAT_CARDS
+            call detect_card        ; hangkártya: azon szól (chips.inc)
+            ENDIF
+            IF FEAT_SHOWOUT
+            call show_out           ; kiírja, min szól (a ROM-mal, még a lapozás előtt)
+            ENDIF
             di
             IF FEAT_BIGMEM
             ; nagy dal: a C000h..FFFFh lapra a ROM helyett az U3 RAM (a lejátszás
@@ -159,7 +165,6 @@ start:
 .nosplit:
             ENDIF
             IF FEAT_CARDS
-            call detect_card        ; hangkártya: azon szól (chips.inc)
             ld a, (card_type)
             or a
             jp nz, chip_main
@@ -1196,6 +1201,85 @@ e_base:     db 0
 e_rel:      db 0
 e_vol:      dw 0
 e_entry:    dw 0
+            ENDIF
+
+            IF FEAT_SHOWOUT
+; ---- kiírás: min szól a zene (FEAT_SHOWOUT) ---------------------------------------
+; a ROM ED_CHOUT rutinjával (RST 30h, 21h; C = karakter), mint a BASIC PRINT: a
+; szöveg-képernyő kurzorához; a magyar ékezetesek a TVC kódjaival (á 90h, é 91h,
+; í 92h, ő 95h)
+show_out:
+            ld de, so_pre
+            ld b, so_pre_end - so_pre
+            call so_puts
+            IF FEAT_CARDS
+            ld a, (card_type)
+            or a
+            jr nz, .card
+            ENDIF
+            ld de, so_int
+            ld b, so_int_end - so_int
+            jr so_puts
+            IF FEAT_CARDS
+.card:      dec a                   ; a kártya neve: so_names[típus - 1] (cím, hossz)
+            add a, a
+            add a, a
+            ld e, a
+            ld d, 0
+            ld hl, so_names
+            add hl, de
+            ld e, (hl)
+            inc hl
+            ld d, (hl)
+            inc hl
+            ld b, (hl)
+            call so_puts
+            ld a, (card_port)       ; a bővítőhely: (port >> 4) - 1, 0..3
+            rrca
+            rrca
+            rrca
+            rrca
+            and 0Fh
+            dec a
+            add a, '0'
+            ld (so_slot + 2), a
+            ld de, so_slot
+            ld b, so_slot_end - so_slot
+            ENDIF
+; DE = szöveg, B = hossz (> 0)
+so_puts:    ld a, (de)
+            ld c, a
+            push bc
+            push de
+            rst 30h
+            db 21h                  ; ED_CHOUT
+            pop de
+            pop bc
+            inc de
+            djnz so_puts
+            ret
+so_pre:     db "Lej", 90h, "tsz", 90h, "s: "
+so_pre_end:
+so_int:     db "be", 91h, "p", 92h, "tett hang", 0Dh, 0Ah
+so_int_end:
+            IF FEAT_CARDS
+so_slot:    db ", 0. hely", 0Dh, 0Ah
+so_slot_end:
+; a kártyák neve (chips.inc CARD_SN, CARD_SID, CARD_SAA, CARD_OPL sorrendjében)
+so_names:   dw so_sn
+            db so_sid - so_sn, 0
+            dw so_sid
+            db so_saa - so_sid, 0
+            dw so_saa
+            db so_opl - so_saa, 0
+            dw so_opl
+            db so_end - so_opl, 0
+so_sn:      db "SN76489"                ; (egy sorba férjen: 32 karakter)
+so_sid:     db "vSID 256k++"
+so_saa:     db "SAA1099"
+so_opl:     db "OPL2 YM3812"
+so_end:
+            ENDIF
             ENDIF
 
 ; ---- változók ---------------------------------------------------------------

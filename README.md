@@ -62,7 +62,11 @@ A `web/index.html` böngészőben végzi el ugyanezt, telepítés nélkül:
   lesz belőle: a 3 szólam az 1–3. csatornára (a csatorna TVC-hullámformája a
   SID-éből: háromszög, fűrész, négyszög / impulzus a kitöltés szerint), a zajos
   dobok a 10.-re, a vibrato és a csúszás hajlításként (±2 félhang). Választható
-  az alsó dal és a hossz (5 mp csend után magától véget ér). Az alapértelmezett
+  az alsó dal és a hossz (5 mp csend után magától véget ér; ezt kiírja). Az
+  RSID-zenék saját megszakításait (a `$0314` / `$FFFE` vektor, a 2. CIA NMI-je)
+  közelítve emulálja; ha a zene mintavételezett hangot (digit) játszik a
+  hangerő-regiszteren, figyelmeztet, mert az nem alakítható hangjegyekké. A
+  megnyitás hibái és figyelmeztetései a forrás alatt jól láthatóan jelennek meg. Az alapértelmezett
   hossz a HVSC Songlengths adatbázisából jön (`web/songlengths.txt`, a
   `tools/songlengths.py` készíti a HVSC `Songlengths.txt`-jéből; a SID régi,
   sidplay2-es MD5-lenyomatával, az újabb `Songlengths.md5`-höz a teljes fájl
@@ -206,6 +210,7 @@ kerül, amit a dal használ. A konverter a dalból dönti el, és a
 | többszólamú | `FEAT_WAVECHG` | ha több hullámforma-hely van (`BB` esemény) |
 | többszólamú | `FEAT_LOOP` | `--loop` |
 | többszólamú | `FEAT_ENVPLAY` | `--env-player`: burkológörbe-léptető és a használt hangszerek görbéi (a dal végén, a fejléc `+14` szava mutat rá) |
+| többszólamú | `FEAT_SHOWOUT` | induláskor kiírja, min szól: „Lejátszás: beépített hang”, vagy a kártya és a bővítőhely (pl. „SN76489, 2. hely”); a ROM `ED_CHOUT` rutinjával (`RST 30h`, 21h); `--quiet` kikapcsolja |
 | többszólamú | `FEAT_PITCH` | `--bend`, ha a dalban van hajlítás, vibrato vagy burkológörbe-hangmagasság (`B3+s lo hi` parancs) |
 | többszólamú | `FEAT_CARDS`, `FEAT_SN`, `FEAT_SID`, `FEAT_SAA`, `FEAT_OPL` | `--cards sn,sid,saa,opl`: hangkártya-felismerés és a kiválasztott chipek meghajtói (`chips.inc`) |
 | egycsatornás | `FEAT_DRUMS` | ha van dobkészlet |

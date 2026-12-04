@@ -331,9 +331,11 @@
     const ram = new Uint8Array(65536);
     if (sid.load + sid.data.length > 0x10000) throw new Error('hibás SID: a program túllóg a memórián');
     ram.set(sid.data, sid.load);
+    ram[0] = 0x2F; ram[1] = 0x37;                     // a C64 bekapcsolás utáni lapozása (BASIC, KERNAL, I/O)
     const sidRegs = new Uint8Array(32);
     let log = [];                                     // a képkocka SID-írásai: [reg, érték]
     let raster = 0, rnd = 0x1234, cia = [0, 0], env3 = 0;
+    const cia2 = { lo: 0xFF, hi: 0xFF, icr: 0, cra: 0 };   // a 2. CIA A időzítője: NMI (digi, gyors lejátszók)
     const read = (a) => {
       if (a >= 0xD400 && a < 0xD800) {
         const r = a & 0x1F;
@@ -343,6 +345,8 @@
       }
       if (a === 0xD012) { raster = (raster + 7) % 312; return raster & 0xFF; }
       if (a === 0xD011) return (raster >> 1) & 0x80 | 0x1B;
+      if (a === 0xD019) return 0x81;                // a VIC-megszakítás jött (raszter): a kezelő ne hagyja ki
+      if (a === 0xDC0D || a === 0xDD0D) return 0x81; // a CIA A időzítője jött
       if (a === 0xDC04) return cia[0];
       if (a === 0xDC05) return cia[1];
       return ram[a];
@@ -351,13 +355,18 @@
       v &= 0xFF;
       if (a >= 0xD400 && a < 0xD800) { const r = a & 0x1F; sidRegs[r] = v; log.push([r, v]); return; }
       if (a === 0xDC04) cia[0] = v; else if (a === 0xDC05) cia[1] = v;
+      else if (a === 0xDD04) cia2.lo = v; else if (a === 0xDD05) cia2.hi = v;
+      else if (a === 0xDD0D) { if (v & 0x80) cia2.icr |= v & 0x7F; else cia2.icr &= ~v; }
+      else if (a === 0xDD0E) cia2.cra = v;
       ram[a] = v;
     };
     const cpu = CPU(read, write);
     // a KERNAL IT-végei (ha a $0314-es kezelő oda ugrik): ott megállunk
     const KERNAL_EXIT = [0xEA31, 0xEA81, 0xEA7E, 0xFEBC];
     const MAX = 2000000;
-    if (!cpu.call(sid.init, song - 1, false, KERNAL_EXIT, 20 * MAX)) warnings.push('az init rutin nem tért vissza rendben');
+    // (RSID: az init a megszakítás beállítása után gyakran nem tér vissza, végtelen ciklusban vár)
+    if (!cpu.call(sid.init || sid.load, song - 1, false, KERNAL_EXIT, sid.type === 'RSID' ? MAX : 20 * MAX) && sid.type !== 'RSID')
+      warnings.push('az init rutin nem tért vissza rendben');
     // a lejátszás üteme: 50 Hz (PAL VBI), vagy a CIA időzítője
     let rate = sid.ntsc ? 60 : 50;
     const ciaSpeed = sid.type === 'PSID' && song <= 32 && ((sid.speed >>> (song - 1)) & 1);
@@ -370,11 +379,20 @@
       viaIrq = true;
       const kernalOn = (ram[1] & 3) >= 2;
       playAddr = kernalOn ? (ram[0x314] | (ram[0x315] << 8)) : (ram[0xFFFE] | (ram[0xFFFF] << 8));
-      if (!playAddr) throw new Error('nincs lejátszó rutin (az RSID-hez teljes C64-emuláció kellene)');
+      if (!playAddr) throw new Error(sid.type === 'RSID' ? 'ez az RSID-zene nem állít be lejátszó megszakítást, amit az egyszerűsített C64-emuláció követni tud (teljes C64-emuláció kellene)' : 'nincs lejátszó rutin (a play cím 0, és a zene nem állít be megszakítást)');
       if (sid.type === 'RSID') warnings.push('RSID: a lejátszó a saját megszakításával fut, közelítve (egyes zenék hibásan szólnak)');
       if (cia[0] | cia[1]) rate = clockHz / (((cia[1] << 8) | cia[0]) + 1);
     }
     rate = Math.max(10, Math.min(400, rate));
+    // NMI a 2. CIA időzítőjéről (ha az init bekapcsolta): képkockánként annyi hívás, ahány a C64-en
+    let nmiAddr = 0, nmiPerFrame = 0;
+    if ((cia2.icr & 1) && (cia2.cra & 1)) {
+      const kernalOn = (ram[1] & 3) >= 2;
+      nmiAddr = kernalOn ? (ram[0x318] | (ram[0x319] << 8)) : (ram[0xFFFA] | (ram[0xFFFB] << 8));
+      const period = ((cia2.hi << 8) | cia2.lo) + 1;
+      nmiPerFrame = nmiAddr ? Math.min(600, Math.round(clockHz / rate / period)) : 0;
+      if (nmiPerFrame) warnings.push('a zene ' + Math.round(clockHz / period) + ' Hz-es NMI-megszakítást is használ: közelítve emulálva');
+    }
     const frames = Math.round(seconds * rate);
 
     // MIDI: 120 BPM, a negyed = rate / 2 tick, így 1 képkocka = 1 tick
@@ -389,12 +407,13 @@
     const V = [0, 1, 2].map(() => ({ gate: 0, phase: 'R', cur: null, drum: false, drumAt: -99, lastBend: 8192, waves: {}, pws: [] }));
     const level = (v) => v.envv / 255;
     for (const v of V) v.envv = 0;
-    let silentFrames = 0, everSound = false, lastFrame = frames;
+    let silentFrames = 0, everSound = false, lastFrame = frames, volWrites = 0, playedFrames = 0;
     const dt = 1000 / rate;
     const endNote = (v, t) => { if (v.cur) { v.cur.d = Math.max(1, t - v.cur.t); v.cur = null; } };
     for (let f = 0; f < frames; f++) {
       log = [];
-      const ok = viaIrq ? cpu.call(playAddr, 0, true, KERNAL_EXIT, MAX) : cpu.call(playAddr, 0, false, KERNAL_EXIT, MAX);
+      let ok = viaIrq ? cpu.call(playAddr, 0, true, KERNAL_EXIT, MAX) : cpu.call(playAddr, 0, false, KERNAL_EXIT, MAX);
+      for (let k = 0; ok && k < nmiPerFrame; k++) ok = cpu.call(nmiAddr, 0, true, KERNAL_EXIT, MAX / 10);
       if (!ok) { warnings.push('a lejátszó rutin a ' + (f + 1) + '. képkockánál elakadt: itt a dal vége'); lastFrame = f; break; }
       // a kapu változásai a képkocka írásai szerint (a gyors ki-be kapcsolás is újraindít)
       const rising = [false, false, false], gateNow = V.map((v) => v.gate);
@@ -405,6 +424,8 @@
           gateNow[k] = g;
         }
       }
+      for (const [r] of log) if (r === 0x18) volWrites++;
+      playedFrames++;
       const vol = (sidRegs[0x18] & 15) / 15;
       let anySound = false;
       for (let k = 0; k < 3; k++) {
@@ -474,6 +495,11 @@
       else if (everSound && ++silentFrames > rate * 5) { lastFrame = f; break; }    // 5 mp csend: vége
     }
     for (const v of V) endNote(v, lastFrame);
+    // digi: a hangerő-regiszterbe (D418) írt minták; ezt hangjegyként nem lehet átvenni
+    if (playedFrames && volWrites / playedFrames > 8)
+      warnings.push('a zene mintavételezett hangot (digi) is játszik a SID hangerő-regiszterén, ez a MIDI-ből és a TVC-n kimarad; az átalakítás csak a hangjegyes részt adja');
+    if (everSound && lastFrame < frames && silentFrames > rate * 5)
+      warnings.push('a zene ' + Math.round(lastFrame / rate) + ' mp-nél véget ért (utána 5 mp csend), ezért nem lett hosszabb');
     for (const nt of notes) { delete nt.center; delete nt.peak; delete nt.isDrum; }
     // hangszerek a hullámformából; a csatornák javasolt TVC-hullámformája
     const waves = {};
