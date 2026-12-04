@@ -229,6 +229,11 @@ footer { color: var(--muted); font-size: 13px; display: grid; gap: 8px; }
 #ndDlg .ndbar button { padding: 4px 10px; }
 #ndDlg .ndnew { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
 #ndBpm { width: 4.5em; padding: 3px 5px; }
+.sidrow { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13.5px; margin-top: 8px; }
+.sidrow select { max-width: 14em; }
+.sidrow input { width: 4.5em; padding: 3px 5px; }
+.sidrow .hint { flex-basis: 100%; margin: 0; }
+.sidrow #sidLenSrc { flex-basis: auto; color: var(--muted); }
 #ndDlg .ndzoom { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 #ndDlg .ndzoom button { padding: 2px 9px; }
 #ndDlg .ndzoom input[type=range] { width: 110px; accent-color: var(--accent); }
@@ -330,10 +335,18 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
         <h2 id="h-src">Forrás</h2>
         <div class="drop" id="drop">
           <div class="file" id="srcName">–</div>
-          <div class="meta" id="srcMeta">Húzz ide egy .mid fájlt, vagy válassz egyet.</div>
+          <div class="meta" id="srcMeta">Húzz ide egy .mid vagy C64 .sid fájlt, vagy válassz egyet.</div>
+          <div class="sidrow" id="sidRow" hidden>
+            <label for="sidSong">Alsó dal</label><select id="sidSong"></select>
+            <label for="sidSecs">Hossz</label><input id="sidSecs" type="number" min="5" max="900" value="180"> mp<span id="sidLenSrc" class="hint"></span>
+            <button id="sidRedo" type="button">Átalakítás újra</button>
+            <button id="sidMidiBtn" type="button" title="Az átalakított (és esetleg a kottaszerkesztőben szerkesztett) dal Standard MIDI-fájlként">MIDI letöltése</button>
+            <label class="btn" for="slFile" title="Újabb HVSC Songlengths.txt vagy Songlengths.md5 a dalok hosszához">Songlengths…</label><input id="slFile" type="file" accept=".txt,.md5,text/plain" hidden>
+            <span class="hint" id="sidInfo"></span>
+          </div>
           <div class="row">
-            <label class="btn primary" for="fileInput">MIDI-fájl megnyitása…</label>
-            <input id="fileInput" type="file" accept=".mid,.midi,audio/midi" hidden>
+            <label class="btn primary" for="fileInput">MIDI / SID megnyitása…</label>
+            <input id="fileInput" type="file" accept=".mid,.midi,audio/midi,.sid" hidden>
             <button id="sampleBtn" type="button">Példadal</button>
             <button id="noteEditBtn" type="button" disabled title="A dal hangjainak szerkesztése: melyik hang kerüljön át, átültetés csatornánként, új hangok">Kottaszerkesztő…</button>
             <button id="noteNewBtn" type="button" title="Új dal üresből a kottaszerkesztőben">Új dal…</button>
@@ -501,6 +514,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
         <div class="actions">
           <button id="dlBtn" class="primary" type="button" disabled>.cas letöltése</button>
           <button id="srcBtn" type="button" disabled>Forrás letöltése (.zip)</button>
+          <button id="midBtn" type="button" disabled title="Az aktuális dal Standard MIDI-fájlként (SID-ből átalakítva vagy a kottaszerkesztőben szerkesztve is)">MIDI letöltése</button>
           <div class="field" style="min-width: 0">
             <select id="machine" aria-label="Gép az emulátorban">
               <option value="tvc64-12" selected>TVC 64k · BASIC 1.2</option>
@@ -630,6 +644,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
 <script src="envelopes.js"></script>
 <script src="envedit.js"></script>
 <script src="noteedit.js"></script>
+<script src="sid2midi.js"></script>
 <script src="assembler.js"></script>
 <script src="autvc-core.js"></script>
 <script src="preview.js"></script>
@@ -693,6 +708,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     $('srcMeta').textContent = p.tracks.length + ' sáv · ' + chans.length + ' csatorna · ' + bpm + ' BPM · ' + bytes.length + ' bájt';
     renderChannels(chans);
     $('noteEditBtn').disabled = false;
+    $('midBtn').disabled = false;
     regenerate();
   }
   // a kottaszerkesztőből: a szerkesztett dal (MIDI) a konverterbe; a csatornák
@@ -717,6 +733,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     $('srcMeta').textContent = p.tracks.length + ' sáv · ' + chans.length + ' csatorna · ' + (tempo ? Math.round(60e6 / tempo[4]) : 120) + ' BPM · ' + bytes.length + ' bájt (a kottaszerkesztőből)';
     renderChannels(chans);
     $('noteEditBtn').disabled = false;
+    $('midBtn').disabled = false;
     stop();
     doRegenerate();
     return p;
@@ -1589,10 +1606,109 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     'decayFloor', 'speed', 'title', 'tuning', 'curve', 'minVolume', 'maxVolume', 'gain', 'drumVolume', 'fastIrq', 'bend', 'envPlayer', 'cardSn', 'cardSid', 'cardSaa', 'cardOpl', 'prevCard', 'loop', 'loopPauseOn', 'loopPause', 'background', 'wave', 'polyDiv', 'trim', 'compress']) {
     $(id).addEventListener(($(id).type === 'checkbox' || $(id).tagName === 'SELECT') ? 'change' : 'input', regenerate);
   }
+  // MIDI vagy C64 SID (a sid2midi.js MIDI-vé alakítja: 6502-emuláció, SID-regiszterek)
+  let sidSrc = null;          // {bytes, name}: a betöltött SID, az újra-átalakításhoz
+  function loadFile(bytes, name) {
+    const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    if (magic === 'PSID' || magic === 'RSID') { sidSrc = { bytes, name }; loadSid(true); return; }
+    sidSrc = null;
+    $('sidRow').hidden = true;
+    loadMidi(bytes, name);
+  }
+  // a HVSC Songlengths (web/songlengths.txt, vagy a felhasználó újabb fájlja): a dalok hossza
+  let slDb = null, slLoading = null, slName = 'HVSC Songlengths';
+  function songLengths() {
+    if (slDb) return Promise.resolve(slDb);
+    if (!slLoading) {
+      slLoading = fetch('songlengths.txt').then((r) => (r.ok ? r.text() : ''))
+        .then((t) => { slDb = t ? window.TvcSid.parseSongLengths(t) : new Map(); return slDb; })
+        .catch(() => { slDb = new Map(); return slDb; });
+    }
+    return slLoading;
+  }
+  $('slFile').addEventListener('change', (e) => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    f.text().then((t) => {
+      const db = window.TvcSid.parseSongLengths(t);
+      if (!db.size) { setStatus('Ebben a fájlban nincs Songlengths-adat.', true); return; }
+      slDb = db; slLoading = Promise.resolve(db); slName = f.name;
+      setStatus(f.name + ': ' + db.size + ' dal hossza betöltve.');
+      if (sidSrc) loadSid(false, true);
+    });
+  });
+  function loadSid(first, autoLen) {
+    if (first || autoLen) {     // az alapértelmezett hossz a Songlengths-ből (ha benne van)
+      songLengths().then((db) => {
+        const lens = window.TvcSid.lookupLength(db, sidSrc.bytes);
+        let song = +$('sidSong').value;
+        if (first) { try { song = window.TvcSid.parseSid(sidSrc.bytes).start; } catch (e) { /* lent hibát ad */ } }
+        const sec = lens && lens[Math.min(lens.length, song) - 1];
+        sidLens = lens;
+        if (sec) {
+          $('sidSecs').value = Math.max(5, Math.min(900, Math.ceil(sec)));
+          $('sidLenSrc').textContent = ' (' + slName + ': ' + fmtLen(sec) + (sec > 900 ? ', 15 percnél levágva' : '') + ')';
+        } else $('sidLenSrc').textContent = db.size ? ' (nincs a Songlengths-ben)' : '';
+        convertSid(first);
+      });
+      return;
+    }
+    convertSid(first);
+  }
+  let sidLens = null;
+  const fmtLen = (s) => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
+  function convertSid(first) {
+    const S = window.TvcSid;
+    let info;
+    try { info = S.parseSid(sidSrc.bytes); } catch (e) { setStatus('A SID-fájl nem olvasható: ' + e.message, true); return; }
+    if (first) {
+      const sel = $('sidSong');
+      sel.innerHTML = '';
+      for (let i = 1; i <= info.songs; i++) {
+        const o = document.createElement('option');
+        o.value = i; o.textContent = i + (sidLens && sidLens[i - 1] ? ' · ' + fmtLen(sidLens[i - 1]) : '') + (i === info.start ? ' (alap)' : '');
+        sel.appendChild(o);
+      }
+      sel.value = info.start;
+    }
+    setStatus('SID átalakítása…');
+    setTimeout(() => {          // hogy a felirat megjelenjen, mielőtt a 6502-emuláció fut
+      let r;
+      try { r = S.sidToMidi(sidSrc.bytes, { song: +$('sidSong').value, seconds: +$('sidSecs').value || 180 }); }
+      catch (e) { setStatus('A SID nem alakítható át: ' + e.message, true); return; }
+      const base = sidSrc.name.replace(/\.[^.]*$/, '') + (info.songs > 1 ? '-' + r.info.song : '');
+      // a SID a többszólamú lejátszóval szól a legjobban; a vibrato, csúszás hajlítás
+      const poly = document.querySelector('input[name="mode"][value="poly"]');
+      if (poly && !poly.checked) poly.checked = true;
+      $('bend').checked = true;
+      loadMidi(r.midi, base + '.mid');
+      channelWave = Object.assign({}, r.waves);
+      renderChannels(channelInfo(parsed));
+      showModeFields();
+      $('sidRow').hidden = false;
+      $('srcName').textContent = sidSrc.name + ' (SID ' + r.info.song + '/' + r.info.songs + ' → MIDI)';
+      $('sidInfo').textContent = [info.name, info.author, info.released].filter(Boolean).join(' · ') + ' — ' +
+        r.info.type + ', ' + (Math.round(r.info.rate * 10) / 10).toString().replace('.', ',') + ' Hz lejátszó, ' +
+        Math.round(r.info.seconds) + ' mp, ' + r.info.notes + ' hang. A 3 SID-szólam az 1–3. csatornán (a csatornák hullámformája a SID-éből), a zajos dobok a 10.-en; a vibrato és a csúszás hajlítás. A kottaszerkesztőben szerkeszthető.';
+      setStatus(r.warnings.length ? 'Figyelem: ' + r.warnings.join('; ') + '.' : 'A SID átalakítva MIDI-vé.', r.warnings.length > 0);
+      regenerate();
+    }, 20);
+  }
+  $('sidRedo').addEventListener('click', () => { if (sidSrc) loadSid(false); });
+  // az aktuális dal MIDI-ként (SID-ből átalakítva, szerkesztve vagy az eredeti)
+  function downloadMidi() {
+    if (!midiBytes) return;
+    const name = (fileBase || 'dal').replace(/[\\/:*?"<>|]/g, '_') + '.mid';
+    saveFile(name, midiBytes, name.replace(/\.mid$/, '') + '-midi.zip');
+  }
+  $('midBtn').addEventListener('click', downloadMidi);
+  $('sidMidiBtn').addEventListener('click', downloadMidi);
+  $('sidSong').addEventListener('change', () => { if (sidSrc) loadSid(false, true); });
   $('fileInput').addEventListener('change', (e) => {
     const f = e.target.files[0];
     e.target.value = '';
-    if (f) f.arrayBuffer().then((b) => loadMidi(new Uint8Array(b), f.name));
+    if (f) f.arrayBuffer().then((b) => loadFile(new Uint8Array(b), f.name));
   });
   $('sampleBtn').addEventListener('click', loadSample);
   const drop = $('drop');
@@ -1602,7 +1718,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     e.preventDefault();
     drop.classList.remove('over');
     const f = e.dataTransfer.files[0];
-    if (f) f.arrayBuffer().then((b) => loadMidi(new Uint8Array(b), f.name));
+    if (f) f.arrayBuffer().then((b) => loadFile(new Uint8Array(b), f.name));
   });
   let rz = 0;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawRoll, 100); });
@@ -1616,7 +1732,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     const bin = atob(SAMPLE_B64);
     const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    loadMidi(u8, 'teszt.mid');
+    loadFile(u8, 'teszt.mid');
     setStatus('Példadal: C-dúr skála, akkordok basszussal, dobritmus (a tesztdal).');
   }
 
