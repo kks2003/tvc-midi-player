@@ -21,6 +21,14 @@
   const BLACK = [false, true, false, true, false, false, true, false, true, false, true, false];
   const KEYW = 46, RULER = 20;                  // a billentyűzet szélessége, a vonalzó magassága
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  // a TVC dobkészlete (midi2tvc.js GM_DRUMS): GM dobhang -> név, rövid név; a többi
+  // 27..87 közötti dobhang zárt cinként szól
+  const DRUMS = [[36, 'lábdob', 'L'], [38, 'pergő', 'P'], [39, 'taps', 'T'], [37, 'perem (rim)', 'R'],
+    [42, 'zárt cin', 'C'], [46, 'nyitott cin', 'NyC'], [49, 'crash cin', 'Cr'], [51, 'ride cin', 'Ri'],
+    [41, 'mély tam', 'Tm'], [45, 'közép tam', 'Tk'], [48, 'magas tam', 'Tf'], [56, 'kolomp', 'K']];
+  const DRUM_ALIAS = { 35: 36, 40: 38, 44: 42, 54: 46, 52: 49, 55: 49, 57: 49, 53: 51, 59: 51, 43: 41, 47: 45, 50: 48 };
+  const drumOf = (n) => { const k = DRUM_ALIAS[n] || n; return DRUMS.find((d) => d[0] === k) || null; };
+  const drumName = (n) => { const d = drumOf(n); return d ? d[1] + (d[0] !== n ? ' (' + n + ')' : '') : (n >= 27 && n <= 87 ? 'zárt cinként szól (' + n + ')' : 'nem dob (' + n + ')'); };
 
   // opts: {M, PV, chColor(ch), gmName(n), options(), fullResult(), current() -> {parsed, name},
   //        apply(bytes, name), stopMain()}
@@ -202,6 +210,16 @@
         c.fillRect(x, RULER, 1, h - RULER);
         c.globalAlpha = 1;
       }
+      // dobszerkesztés (az új hangok a 10. csatornára): a TVC-dobok sorai színezve, névvel
+      if (target === 9) {
+        c.font = Math.min(12, Math.max(9, view.kh - 2)) + 'px system-ui, sans-serif';
+        for (const [n, nm] of DRUMS) {
+          const y = yOf(n);
+          if (y + view.kh < RULER || y > h) continue;
+          c.fillStyle = opts.chColor(9); c.globalAlpha = 0.12; c.fillRect(KEYW, y, w - KEYW, view.kh); c.globalAlpha = 1;
+          if (view.kh >= 8) { c.fillStyle = muted; c.fillText(nm, KEYW + 4, y + view.kh / 2); }
+        }
+      }
       // hangok
       for (const nt of song.notes) {
         if (hidden.has(nt.ch)) continue;
@@ -219,6 +237,10 @@
           c.fillRect(x0, y, wd, view.kh - 1);
           c.globalAlpha = 1;
           if (p === false) { c.strokeStyle = col; c.strokeRect(x0 + 0.5, y + 0.5, wd - 1, view.kh - 2); }
+        }
+        if (nt.ch === 9 && view.kh >= 9) {             // dob: a rövid neve
+          const d = drumOf(nt.n);
+          if (d) { c.fillStyle = ink; c.font = Math.min(11, view.kh - 2) + 'px system-ui, sans-serif'; c.fillText(d[2], x0 + Math.max(2, wd) + 2, y + view.kh / 2); }
         }
         if (!nt.off && nt.pr > 0) { c.fillStyle = ink; c.fillRect(x0, y, Math.min(3, wd), view.kh - 1); }       // mindenképp
         if (!nt.off && nt.pr < 0) { c.fillStyle = bg; c.fillRect(x0, y + Math.floor((view.kh - 1) / 2), wd, 1); } // ha van hely
@@ -254,7 +276,7 @@
       c.fillStyle = line; c.fillRect(KEYW - 1, RULER, 1, h - RULER);
       // a mutatott hang adatai
       const t = hover ? hover.nt : null;
-      $('ndHover').textContent = t ? '— ' + noteName(t.n) + ' · ' + (t.ch + 1) + '. csatorna · erősség ' + t.v +
+      $('ndHover').textContent = t ? '— ' + (t.ch === 9 ? drumName(t.n) : noteName(t.n)) + ' · ' + (t.ch + 1) + '. csatorna · erősség ' + t.v +
         ' · ' + (t.d / song.division).toFixed(2).replace('.', ',') + ' negyed' + (t.off ? ' · kihagyva' : t.pr > 0 ? ' · ★ mindenképp szóljon' : t.pr < 0 ? ' · csak ha van hely' : '') +
         (played && played.get(t) === false ? ' · a TVC-n nem szól (nincs szabad szólam)' : '') : '';
     }
@@ -308,7 +330,7 @@
         vis.checked = !hidden.has(ch);
         vis.addEventListener('change', () => { if (vis.checked) hidden.delete(ch); else hidden.add(ch); draw(); });
         radio.checked = ch === target;
-        radio.addEventListener('change', () => { target = ch; });
+        radio.addEventListener('change', () => { if (ch === 9) drumMode(); else { target = ch; draw(); } });
         if (ch === 9) pgSel.innerHTML = '<option>dobok</option>', pgSel.disabled = true;
         else {
           for (let i = 0; i < 128; i++) { const o = document.createElement('option'); o.value = i; o.textContent = i + ' ' + opts.gmName(i); pgSel.appendChild(o); }
@@ -325,6 +347,27 @@
       const free = [...Array(16).keys()].filter((c) => !channels().includes(c));
       const add = $('ndAddCh');
       add.innerHTML = '<option value="">+ csatorna…</option>' + free.map((c) => '<option value="' + c + '">' + (c + 1) + (c === 9 ? ' (dob)' : '') + '</option>').join('');
+    }
+
+    // új hang a kattintás helyén; a dobcsatornán a sor dobja, ha az TVC-dob, különben a választott dob
+    function newNote(t, y) {
+      const v = +$('ndVel').value || 100;
+      if (target === 9) {
+        const row = clamp(nOf(y), 0, 127);
+        const n = DRUMS.some((d) => d[0] === row) ? row : +$('ndDrum').value;
+        return { ch: 9, n, t, d: Math.max(1, Math.round(song.division / 4)), v };
+      }
+      return { ch: target, n: clamp(nOf(y), 0, 127), t, d: gridTicks() >= 2 ? gridTicks() : song.division, v };
+    }
+    // dobszerkesztés: a 10. csatorna lesz a cél (ha nincs, létrejön), a nézet a dobsorokra
+    function drumMode() {
+      target = 9;
+      hidden.delete(9);
+      const { h } = size();
+      view.kh = clamp(Math.floor((h - RULER) / 26), 8, 18);
+      view.top = 60;
+      renderChannels(); draw(); info();
+      msg('Dobok: a színezett sorokba kattintva (Rajzolás módban) az a dob kerül oda, máshová a „Dob” választóban kijelölt. A kijelölt dobhangok fajtája a „Dob” választóval cserélhető.');
     }
 
     // ---- műveletek a kijelölésen ----------------------------------------------------
@@ -410,7 +453,7 @@
       } else if (drawMode) {
         mark();
         const t = Math.max(0, Math.floor(tOf(x) / gridTicks()) * gridTicks());
-        const nt = { ch: target, n: clamp(nOf(y), 0, 127), t, d: gridTicks() >= 2 ? gridTicks() : song.division, v: +$('ndVel').value || 100 };
+        const nt = newNote(t, y);
         song.notes.push(nt);
         sel = new Set([nt]);
         drag = { kind: 'len', x0: x, y0: y, t0: tOf(x), n0: nt.n, orig: [[nt, nt.t, nt.n, nt.d]], moved: true, created: true };
@@ -489,7 +532,7 @@
       if ($('ndModeDraw').checked) return;          // rajzolásnál a kattintás már tett hangot
       mark();
       const t = Math.max(0, Math.floor(tOf(x) / gridTicks()) * gridTicks());
-      const nt = { ch: target, n: clamp(nOf(y), 0, 127), t, d: gridTicks() >= 2 ? gridTicks() : song.division, v: +$('ndVel').value || 100 };
+      const nt = newNote(t, y);
       song.notes.push(nt);
       sel = new Set([nt]);
       renderChannels(); draw(); info();
@@ -636,6 +679,18 @@
     $('ndOn').addEventListener('click', () => setOff(false));
     $('ndDel').addEventListener('click', del);
     $('ndVelSet').addEventListener('click', () => setVel(+$('ndVel').value));
+    // a dob választó: rajzoláshoz; ha kijelölt dobhangok vannak, azok fajtája is erre vált
+    const dsel = $('ndDrum');
+    for (const [n, nm] of DRUMS) { const o = document.createElement('option'); o.value = n; o.textContent = nm + ' (' + n + ')'; dsel.appendChild(o); }
+    dsel.addEventListener('change', () => {
+      const ds = [...sel].filter((n) => n.ch === 9);
+      if (!ds.length) return;
+      mark();
+      for (const nt of ds) nt.n = +dsel.value;
+      msg(ds.length + ' dobhang: ' + drumName(+dsel.value) + '.');
+      draw(); info();
+    });
+    $('ndDrums').addEventListener('click', drumMode);
     $('ndAddCh').addEventListener('change', () => {
       const v = $('ndAddCh').value;
       if (v === '') return;
@@ -644,7 +699,7 @@
       if (ch !== 9) song.ctrl.unshift([0, 'prog', ch, 0, 0]);
       target = ch;
       renderChannels(); info();
-      if (ch === 9) msg('A 10. csatorna a dob: a hang magassága választja a dobot (pl. 36 lábdob, 38 pergő, 42 cin).');
+      if (ch === 9) drumMode();
     });
     window.addEventListener('resize', () => { if (dlg.open) draw(); });
 
