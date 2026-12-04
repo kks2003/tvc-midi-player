@@ -117,7 +117,8 @@ def basic_ok(ppm):
     if len(lines) < 7:
         return False
     width = lambda l: l[1] - l[0]
-    return width(lines[6]) <= width(lines[3]) * 1.5
+    # (a többszólamú lejátszó a cím után még kiírja, min szól: az utolsó sor az "ok")
+    return width(lines[-1]) <= width(lines[3]) * 1.5
 
 
 def peak_cents(samples, rate, f0):

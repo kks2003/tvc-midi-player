@@ -1323,6 +1323,9 @@ def main():
     ap.add_argument("--envelopes", metavar="NÉV|FÁJL",
                     help="többszólamú mód: hangszer-burkológörbék a midiplay formátumában "
                          "('midiplay' vagy 'tvc' = a mellékelt fájlok, vagy egy envelope.txt)")
+    ap.add_argument("--quiet", action="store_true",
+                    help="többszólamú mód: induláskor ne írja ki, min szól a zene (beépített hang "
+                         "vagy a talált hangkártya)")
     ap.add_argument("--env-player", action="store_true",
                     help="többszólamú mód, --envelopes: a burkológörbéket a lejátszó lépteti "
                          "(csak a dalban használt hangszerek görbéi kerülnek bele, a dal adata "
@@ -1468,7 +1471,8 @@ def ascii_name(name):
 POLY_FEATURES = ["FEAT_DRUMS", "FEAT_WAVE_PULSE", "FEAT_WAVE_TRI", "FEAT_WAVE_SAW",
                  "FEAT_WAVE_NOISE", "FEAT_WAVE_SINE", "FEAT_IRQ0038", "FEAT_PITCH",
                  "FEAT_CARDS", "FEAT_SN", "FEAT_SID", "FEAT_SAA", "FEAT_OPL", "FEAT_FASTMIX", "FEAT_WAVE_PULSE12",
-                 "FEAT_DECAY", "FEAT_WAVECHG", "FEAT_LOOP", "FEAT_BIGMEM", "FEAT_ENVPLAY"]
+                 "FEAT_DECAY", "FEAT_WAVECHG", "FEAT_LOOP", "FEAT_BIGMEM", "FEAT_ENVPLAY",
+                 "FEAT_SHOWOUT"]
 CARDS = ["sn", "sid", "saa", "opl"]
 # memória: a program a 19EFh-tól; a BASIC-nek (ROM a C000h-tól) a táblákkal együtt
 # legfeljebb BIG_LIMIT-ig; fölötte a többszólamú lejátszó a lejátszás alatt az U3
@@ -1596,7 +1600,8 @@ def write_poly(args, notes, drums_sec, gain_auto=False):
         ("FEAT_OPL", "opl" in args.cards), ("FEAT_FASTMIX", args.poly_mix == "fast"),
         ("FEAT_WAVE_PULSE12", "pulse12" in used),
         ("FEAT_DECAY", hdecay > 0 or stats.get("slides", 0) > 0),
-        ("FEAT_WAVECHG", len(slots) > 1), ("FEAT_LOOP", args.loop), ("FEAT_BIGMEM", big), ("FEAT_ENVPLAY", envplay)) if on}, len(data))
+        ("FEAT_WAVECHG", len(slots) > 1), ("FEAT_LOOP", args.loop), ("FEAT_BIGMEM", big), ("FEAT_ENVPLAY", envplay),
+        ("FEAT_SHOWOUT", not args.quiet)) if on}, len(data))
     print("poly: %.0f Hz mintavétel (osztó %d), %.2f tick/s, a keverés a CPU %.0f%%-a; "
           "hullámformák: %s; táblák: %d bájt a program után"
           % (sr, args.poly_div, tick_rate, 100 * poly_cpu_load(args.poly_div, args.fast_irq, args.poly_mix == "fast"),
