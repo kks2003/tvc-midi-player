@@ -61,7 +61,17 @@ A `web/index.html` böngészőben végzi el ugyanezt, telepítés nélkül:
   hullámformát, a kaput és az ADSR-t (a burkolót közelítve szimulálja), és MIDI
   lesz belőle: a 3 szólam az 1–3. csatornára (a csatorna TVC-hullámformája a
   SID-éből: háromszög, fűrész, négyszög / impulzus a kitöltés szerint), a zajos
-  dobok a 10.-re, a vibrato és a csúszás hajlításként (±2 félhang). Választható
+  dobok a 10.-re, a vibrato és a csúszás hajlításként (±2 félhang). **A SID
+  ADSR-je burkológörbe lesz:** a dalban használt minden ADSR-beállításból egy
+  midiplay-formátumú görbe (felfutás, lecsengés exponenciálisan közelítve,
+  kitartás, elengedés), a hangok programszáma erre mutat, a Hangszereknél
+  „a SID-ből” néven választható (alapból be van kapcsolva, a „Burkológörbék a
+  lejátszóban”-nal együtt), a Szerkesztő…-ben átírható. Ilyenkor egy
+  kapunyitás egy hang, a szólamon belüli hangmagasság-váltás (arpeggio,
+  vibrato, csúszás, az elengedés alatt is) ±24 félhangos hajlítás, így a görbe
+  nem indul újra; a dal adata viszont nagyobb (a „nincs” beállítás a régi,
+  hangjegyes átalakítás). A MIDI letöltése ilyenkor a görbefájlt is mellé
+  teszi (`-adsr.txt`). Választható
   az alsó dal és a hossz (5 mp csend után magától véget ér; ezt kiírja). Az
   RSID-zenék saját megszakításait (a `$0314` / `$FFFE` vektor, a 2. CIA NMI-je)
   közelítve emulálja; ha a zene mintavételezett hangot (digit) játszik a

@@ -93,8 +93,9 @@ kicsi és gyors, vagy teljes tudású, vagy egy adott hangkártyára szabott.
 - [ ] A dallamcsatorna automatikus felismerése; csatornánkénti alapértelmezett
   elsőbbség a Csatornák táblázatban.
 - [x] **C64 SID** a webes felületen (6502-emuláció, SID-regiszterek -> MIDI).
-  Lehetne még: a parancssori konverterben is; a SID ADSR-jének pontosabb
-  átvétele (hangonkénti lecsengés); teljes RSID (CIA / VIC megszakítások).
+  [x] A SID ADSR-je burkológörbeként (sid2midi.js, „a SID-ből”).
+  Lehetne még: a parancssori konverterben is; a SID-burkolós dal kisebb adattal
+  (az arpeggio-hajlítás drága); teljes RSID (CIA / VIC megszakítások).
 - [ ] **Más forrásformátumok:** MOD / XM (tracker-zene), VGM (AY, SN76489,
   SAA1099, OPL2 hangchipes zene). A VGM különösen jól illik a hangkártyákhoz
   (lent).
