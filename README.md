@@ -53,6 +53,18 @@ A `web/index.html` böngészőben végzi el ugyanezt, telepítés nélkül:
   formátum, csatornánként egy sáv), így a forráscsomag és a parancssori
   `midi2tvc.py` is ugyanazt kapja; a web_parity ellenőrzi, hogy a visszaírt
   MIDI-ből bájtra ugyanaz a dal lesz,
+- **C64 SID-zene** (`web/sid2midi.js`): a `.sid` (PSID, egyszerűbb RSID) fájl a
+  „MIDI / SID megnyitása…” gombbal vagy ráhúzva tölthető be. A fájlban lévő
+  6502-es lejátszót egy beépített 6502-emulátor futtatja (init, majd
+  képkockánként a play rutin, 50 / 60 Hz vagy a CIA-időzítő szerint); a
+  SID-regiszterek írásaiból szólamonként kiolvassa a frekvenciát, a
+  hullámformát, a kaput és az ADSR-t (a burkolót közelítve szimulálja), és MIDI
+  lesz belőle: a 3 szólam az 1–3. csatornára (a csatorna TVC-hullámformája a
+  SID-éből: háromszög, fűrész, négyszög / impulzus a kitöltés szerint), a zajos
+  dobok a 10.-re, a vibrato és a csúszás hajlításként (±2 félhang). Választható
+  az alsó dal és a hossz (5 mp csend után magától véget ér). Utána minden úgy
+  megy, mint egy MIDI-nél: előnézet, kottaszerkesztő, `.cas`, forráscsomag (a
+  csomagban a kész MIDI van, így a parancssori konverter is ugyanazt adja),
 - **rész kijelölése:** a zongoratekercsen húzással, az időmezőkkel vagy az
   „Eleje = itt” / „Vége = itt” gombokkal; csak a kijelölt rész szól és
   kerül a `.cas`-ba, a kimaradó rész a tekercsen sötétebb. A „Teljes” gomb
