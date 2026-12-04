@@ -320,12 +320,64 @@
   // ---- SID ADSR (közelítés): ms-ban a felfutás, a lecsengés / elengedés 3x ennyi --------
   const ATTACK_MS = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
 
+  // ---- a SID ADSR-je burkológörbeként (a midiplay envelope.txt formátumában) ------------
+  // képkocka = 1/50 mp (a többszólamú lejátszó tickje); a lecsengés és az elengedés a SID-en
+  // exponenciális jellegű: három szakaszból rakjuk össze (gyorsan indul, lassan fut ki)
+  const EXP_SHAPE = [[0.15, 0.5], [0.45, 0.8], [1, 1]];
+  function envSegs(from, to, frames, mark) {
+    const out = [];
+    let prevT = 0, lev = from;
+    const pts = frames <= 3 ? [[1, 1]] : EXP_SHAPE;
+    for (const [ft, fl] of pts) {
+      let len = Math.round(frames * ft) - prevT;
+      const target = Math.round(from + (to - from) * fl);
+      prevT += len;
+      if (len <= 0 && target === lev) continue;
+      while (len > 255) { const mid = Math.round(lev + (target - lev) * 255 / len); out.push([255, mid]); lev = mid; len -= 255; }
+      out.push([Math.max(0, len), target]); lev = target;
+    }
+    if (!out.length) out.push([0, to]);
+    if (mark) { out[0][0] = Math.max(1, out[0][0]); out[0].push(mark); }    // (a jelölt szakasz nem lehet 0 hosszú)
+    return out;
+  }
+  const ms2f = (ms) => Math.round(ms / 20);
+  // adsr = (AD << 8) | SR
+  function adsrEnvelope(prog, adsr, legato, comment) {
+    const a = (adsr >> 12) & 15, d = (adsr >> 8) & 15, s = (adsr >> 4) & 15, r = adsr & 15;
+    const sus = Math.round(s * 63 / 15), rel = Math.min(250, ms2f(3 * ATTACK_MS[r])), dec = ms2f(3 * ATTACK_MS[d]);
+    let lines = [];
+    if (legato) lines.push([0, 63]);               // kötött (kapu nélküli) hangváltás: a már szóló szinten folytatódik
+    else {
+      const att = ms2f(ATTACK_MS[a]);
+      lines.push([0, att ? 0 : 63]);
+      if (att) lines.push(...envSegs(0, 63, att));
+      if (sus < 63) lines.push(...envSegs(63, sus, dec));
+    }
+    // a kapu a kitartás előtt is elengedhető: ha az elengedés hosszabb, mint a lecsengés,
+    // a görbe végigfut (R jel), különben elhallgat (S jel)
+    const top = legato ? 63 : sus;
+    lines.push(...envSegs(top, 0, rel, !legato && sus < 63 && rel >= dec ? 'R' : 'S'));
+    const flag = '';
+    const txt = lines.map(([n, v, m]) => (m || ' ') + ' ' + String(n).padStart(3) + ', ' + String(v).padStart(2) + ', ' + String(v).padStart(2) + ', 0, 0;');
+    return prog + flag + ' {' + ' '.repeat(Math.max(1, 38 - String(prog).length - flag.length)) + '# ' + comment + '\n' + txt.join('\n') + '\n}\n';
+  }
+  const adsrName = (x) => 'A=' + ((x >> 12) & 15) + ' D=' + ((x >> 8) & 15) + ' S=' + ((x >> 4) & 15) + ' R=' + (x & 15);
+
   // fő függvény: bytes (SID) -> {midi: Uint8Array, info, waves: {csatorna (1-based): hullámforma}, warnings}
   function sidToMidi(bytes, opts) {
     opts = opts || {};
     const sid = parseSid(bytes);
     const song = Math.min(sid.songs, Math.max(1, opts.song || sid.start));
     const seconds = Math.max(5, Math.min(900, opts.seconds || 180));
+    const useEnv = opts.envelopes !== false;           // a SID ADSR-je burkológörbeként (hangszerenként)
+    const envProgs = new Map();                        // kulcs ('A' + adsr, 'L' + R) -> program
+    const POOL = [...Array(48).keys()].map((i) => 80 + i).concat([...Array(80).keys()]);
+    const progFor = (key) => { if (!envProgs.has(key)) envProgs.set(key, POOL[envProgs.size % 128]); return envProgs.get(key); };
+    const chProg = [-1, -1, -1];
+    const setProg = (k, pg, f) => { if (chProg[k] !== pg) { ctrl.push([f, 'prog', k, pg, 0]); chProg[k] = pg; } };
+    // burkolóval egy kapunyitás = egy hang, a szólamon belüli hangmagasság-váltás (arpeggio,
+    // vibrato, csúszás, az elengedés alatt is) hajlítás ±24 félhangon belül: így a görbe nem indul újra
+    const BEND_RANGE = useEnv ? 24 : 2;
     const warnings = [];
     const clockHz = sid.ntsc ? 1022727 : 985248;
     const ram = new Uint8Array(65536);
@@ -401,15 +453,65 @@
     const notes = [], ctrl = [[0, 'tempo', 0, tempo, 0]];
     const names = {};
     for (let ch = 0; ch < 3; ch++) {
-      ctrl.push([0, 'cc', ch, 101, 0], [0, 'cc', ch, 100, 0], [0, 'cc', ch, 6, 2], [0, 'cc', ch, 38, 0]);   // hajlítás: ±2 félhang
+      ctrl.push([0, 'cc', ch, 101, 0], [0, 'cc', ch, 100, 0], [0, 'cc', ch, 6, BEND_RANGE], [0, 'cc', ch, 38, 0]);   // hajlítás: ±2 (±24) félhang
     }
     // szólamállapot
-    const V = [0, 1, 2].map(() => ({ gate: 0, phase: 'R', cur: null, drum: false, drumAt: -99, lastBend: 8192, waves: {}, pws: [] }));
+    const V = [0, 1, 2].map(() => ({ gate: 0, phase: 'R', cur: null, drum: false, drumAt: -99, lastBend: 8192, waves: {}, pws: [], adsrUse: {} }));
     const level = (v) => v.envv / 255;
     for (const v of V) v.envv = 0;
     let silentFrames = 0, everSound = false, lastFrame = frames, volWrites = 0, playedFrames = 0;
     const dt = 1000 / rate;
     const endNote = (v, t) => { if (v.cur) { v.cur.d = Math.max(1, t - v.cur.t); v.cur = null; } };
+    const bendTo = (v, k, f, dev) => {
+      const pb = Math.max(0, Math.min(16383, Math.round(8192 + dev * 8192 / BEND_RANGE)));
+      if (Math.abs(pb - v.lastBend) > 40) { ctrl.push([f, 'pb', k, pb & 0x7F, pb >> 7]); v.lastBend = pb; }
+    };
+    const vel127 = (x) => Math.max(1, Math.min(127, Math.round(127 * x)));
+    // egy szólam egy képkockája burkolós módban
+    function envVoice(k, v, f, s) {
+      const noise = (s.wave & 8) !== 0;
+      const sounding = s.wave && !s.test && s.freqReg > 0 && (s.gate && v.phase === 'A' || s.amp > 0.03);
+      const cur = v.cur;
+      if (cur && cur.isDrum) {                       // dob: a zaj és a közvetlenül utána jövő söprés, legfeljebb 0,3 mp
+        if (sounding && !(s.rising && f > cur.t) && (noise || f - v.drumAt <= 6) && f - cur.t < Math.round(rate * 0.3)) {
+          if (noise) v.drumAt = f;
+          return;
+        }
+        endNote(v, f);
+      }
+      if (!sounding) { endNote(v, f); v.trk = null; return; }
+      // zaj a kapu indításakor (vagy hang nélkül): dob; egy szóló hang közbeni zaja (pl. a hang eleje) nem
+      if (noise && (s.rising || !v.trk)) {
+        endNote(v, f);
+        v.trk = null; v.drumAt = f;
+        v.cur = { ch: 9, n: s.hz < 250 ? 36 : (s.hz < 1600 ? 38 : 42), t: f, d: 1, v: vel127(s.amp), isDrum: true };
+        notes.push(v.cur);
+        return;
+      }
+      if (!s.gate && v.cur) endNote(v, f);           // a hang a kapuig tart, az elengedés a görbéé
+      if (noise) return;                             // (a zaj frekvenciája nem hangmagasság)
+      const mf = 69 + 12 * Math.log2(s.hz / 440);
+      if (!(mf > 0 && mf < 128)) { endNote(v, f); v.trk = null; return; }
+      const wname = (s.wave & 4) ? 'pulse' : (s.wave & 2) ? 'saw' : 'triangle';
+      v.waves[wname] = (v.waves[wname] || 0) + 1;
+      if (s.wave & 4) v.pws.push(s.pw / 4096);
+      const legato = v.trk && s.gate && Math.abs(mf - v.trk.base) > BEND_RANGE - 0.5;
+      if (s.gate && (s.rising || !v.trk || legato)) {
+        endNote(v, f);
+        const n = Math.round(mf);
+        let vel = s.amp;
+        if (s.rising) {                              // a kapu indítja: a teljes ADSR-görbe, a hangerő a fő hangerő
+          const adsr = (s.ad << 8) | s.sr;
+          setProg(k, progFor('A' + adsr), f);
+          vel = s.vol || 1;
+          v.adsrUse[adsr] = (v.adsrUse[adsr] || 0) + 1;
+        } else setProg(k, progFor('L' + (s.sr & 15)), f);   // kötött hangváltás: onnan, ahol a burkoló tart
+        v.cur = { ch: k, n, t: f, d: 1, v: vel127(vel) };
+        notes.push(v.cur);
+        v.trk = { base: n };
+      }
+      if (v.trk && Math.abs(mf - v.trk.base) <= BEND_RANGE - 0.5) bendTo(v, k, f, mf - v.trk.base);
+    }
     for (let f = 0; f < frames; f++) {
       log = [];
       let ok = viaIrq ? cpu.call(playAddr, 0, true, KERNAL_EXIT, MAX) : cpu.call(playAddr, 0, false, KERNAL_EXIT, MAX);
@@ -448,6 +550,10 @@
         const audible = amp > 0.06 && freqReg > 0;
         const hz = freqReg * clockHz / 16777216;
         if (audible) anySound = true;
+        if (useEnv) {
+          envVoice(k, v, f, { wave, test, freqReg, hz, amp, pw, ad, sr, vol, rising: rising[k], gate: gateNow[k] });
+          continue;
+        }
         // dob: hallható zaj (akár a lecsengésben, kapu nélkül is); a közvetlenül utána
         // jövő néhány képkocka (a dobok hangmagasság-söprése) is a dobhoz tartozik
         if ((wave & 8) && audible) {
@@ -486,9 +592,7 @@
           cur.v = Math.max(1, Math.min(127, Math.round(127 * amp)));
         }
         // finom eltérés (vibrato, csúszás): hajlítás, ±2 félhang = ±8192
-        const dev = mf - v.cur.center;
-        const pb = Math.max(0, Math.min(16383, Math.round(8192 + dev * 4096)));
-        if (Math.abs(pb - v.lastBend) > 40) { ctrl.push([f, 'pb', k, pb & 0x7F, pb >> 7]); v.lastBend = pb; }
+        bendTo(v, k, f, mf - v.cur.center);
       }
       env3 = V[2].envv;
       if (anySound) { everSound = true; silentFrames = 0; }
@@ -517,12 +621,28 @@
       if (w === 'noise') w = 'square';
       waves[k + 1] = w;
       names[k] = 'SID ' + (k + 1) + '. szólam';
-      ctrl.push([0, 'prog', k, GMP[w] || 80, 0]);
+      if (!useEnv) ctrl.push([0, 'prog', k, GMP[w] || 80, 0]);
+    }
+    // a burkológörbék (a használt ADSR-ek), és szólamonként a leggyakoribb
+    let envelopes = null;
+    const chEnv = {};
+    if (useEnv && envProgs.size) {
+      const parts = ['# a SID-zene ADSR-burkolói (' + [sid.name, sid.author].filter(Boolean).join(' / ') + '), a sid2midi.js közelítése;',
+        '# kötött = kapu nélküli hangváltás (pl. arpeggio): a már szóló szinten folytatódik', ''];
+      for (const [key, pg] of [...envProgs].sort((a, b) => a[1] - b[1])) {
+        const legato = key[0] === 'L', x = +key.slice(1);
+        parts.push(adsrEnvelope(pg, legato ? x : x, legato, legato ? 'kötött, R=' + x : 'SID ' + adsrName(x)));
+      }
+      envelopes = { name: 'sid-adsr.txt', text: parts.join('\n') };
+      for (let k = 0; k < 3; k++) {
+        const top = Object.entries(V[k].adsrUse).sort((a, b) => b[1] - a[1])[0];
+        if (top) chEnv[k + 1] = adsrName(+top[0]) + (Object.keys(V[k].adsrUse).length > 1 ? ' (+' + (Object.keys(V[k].adsrUse).length - 1) + ' más)' : '');
+      }
     }
     if (notes.some((n) => n.ch === 9)) names[9] = 'SID dob (zaj)';
     const midi = M.writeMidi({ division, notes, ctrl, names });
     return {
-      midi, warnings, waves,
+      midi, warnings, waves, envelopes, chEnv,
       info: { name: sid.name, author: sid.author, released: sid.released, songs: sid.songs, song, start: sid.start,
         rate, seconds: lastFrame / rate, type: sid.type, notes: notes.length },
     };
