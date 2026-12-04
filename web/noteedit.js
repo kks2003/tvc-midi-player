@@ -129,7 +129,8 @@
     }
     function fit() {
       const ns = song.notes.filter((n) => n.ch !== 9);
-      const lo = ns.length ? Math.min(...ns.map((n) => n.n)) : 48, hi = ns.length ? Math.max(...ns.map((n) => n.n)) : 72;
+      let lo = ns.length ? 127 : 48, hi = ns.length ? 0 : 72;           // (nem Math.min(...): sok hangnál túlcsordulna)
+      for (const n of ns) { if (n.n < lo) lo = n.n; if (n.n > hi) hi = n.n; }
       const { w, h } = size();
       view.kh = clamp(Math.floor((h - RULER) / (hi - lo + 5)), 6, 16);
       view.top = Math.min(127, hi + 2);
@@ -336,7 +337,8 @@
     function moveTime(k) {
       if (!sel.size) return;
       mark();
-      const min = Math.min(...[...sel].map((n) => n.t));
+      let min = Infinity;
+      for (const n of sel) if (n.t < min) min = n.t;
       const d = Math.max(-min, k);
       for (const nt of sel) nt.t += d;
       draw(); info();
@@ -459,7 +461,8 @@
       drag.moved = true;
       const g = gridTicks();
       if (drag.kind === 'move') {
-        const minT = Math.min(...drag.orig.map((o) => o[1]));
+        let minT = Infinity;
+        for (const o of drag.orig) if (o[1] < minT) minT = o[1];
         const sdt = Math.max(-minT, Math.round(dt / g) * g);
         for (const [nt, t, n] of drag.orig) { nt.t = t + sdt; nt.n = clamp(n + dn, 0, 127); }
       } else {
