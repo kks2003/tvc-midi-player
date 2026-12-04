@@ -339,6 +339,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
             <label for="sidSong">Alsó dal</label><select id="sidSong"></select>
             <label for="sidSecs">Hossz</label><input id="sidSecs" type="number" min="5" max="900" value="180"> mp
             <button id="sidRedo" type="button">Átalakítás újra</button>
+            <button id="sidMidiBtn" type="button" title="Az átalakított (és esetleg a kottaszerkesztőben szerkesztett) dal Standard MIDI-fájlként">MIDI letöltése</button>
             <span class="hint" id="sidInfo"></span>
           </div>
           <div class="row">
@@ -511,6 +512,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
         <div class="actions">
           <button id="dlBtn" class="primary" type="button" disabled>.cas letöltése</button>
           <button id="srcBtn" type="button" disabled>Forrás letöltése (.zip)</button>
+          <button id="midBtn" type="button" disabled title="Az aktuális dal Standard MIDI-fájlként (SID-ből átalakítva vagy a kottaszerkesztőben szerkesztve is)">MIDI letöltése</button>
           <div class="field" style="min-width: 0">
             <select id="machine" aria-label="Gép az emulátorban">
               <option value="tvc64-12" selected>TVC 64k · BASIC 1.2</option>
@@ -704,6 +706,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     $('srcMeta').textContent = p.tracks.length + ' sáv · ' + chans.length + ' csatorna · ' + bpm + ' BPM · ' + bytes.length + ' bájt';
     renderChannels(chans);
     $('noteEditBtn').disabled = false;
+    $('midBtn').disabled = false;
     regenerate();
   }
   // a kottaszerkesztőből: a szerkesztett dal (MIDI) a konverterbe; a csatornák
@@ -728,6 +731,7 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     $('srcMeta').textContent = p.tracks.length + ' sáv · ' + chans.length + ' csatorna · ' + (tempo ? Math.round(60e6 / tempo[4]) : 120) + ' BPM · ' + bytes.length + ' bájt (a kottaszerkesztőből)';
     renderChannels(chans);
     $('noteEditBtn').disabled = false;
+    $('midBtn').disabled = false;
     stop();
     doRegenerate();
     return p;
@@ -1647,6 +1651,14 @@ footer code, .hint code { font-family: var(--font-mono); font-size: 12.5px; }
     }, 20);
   }
   $('sidRedo').addEventListener('click', () => { if (sidSrc) loadSid(false); });
+  // az aktuális dal MIDI-ként (SID-ből átalakítva, szerkesztve vagy az eredeti)
+  function downloadMidi() {
+    if (!midiBytes) return;
+    const name = (fileBase || 'dal').replace(/[\\/:*?"<>|]/g, '_') + '.mid';
+    saveFile(name, midiBytes, name.replace(/\.mid$/, '') + '-midi.zip');
+  }
+  $('midBtn').addEventListener('click', downloadMidi);
+  $('sidMidiBtn').addEventListener('click', downloadMidi);
   $('sidSong').addEventListener('change', () => { if (sidSrc) loadSid(false); });
   $('fileInput').addEventListener('change', (e) => {
     const f = e.target.files[0];
