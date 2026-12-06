@@ -18,7 +18,9 @@
 ;
 ; A kártyák felismerése: a bővítőhelyek RAM-területén (0040h + 30h * hely) a
 ; kártya neve (hossz + szöveg); a hely I/O portjai 10h + 10h * hely-től.
-;   GameCard:  "JOY+SN", SN76489 a +0 porton
+;   GameCard:  "JOY+SN", SN76489 a +0 porton, a +0Fh a vezérlőregiszter (csak írható:
+;              b2-b0 az EPROM-lap, b3 a hangchip engedélyezése: e nélkül a chip
+;              nem kap órajelet, néma); az SN a TVC 3,125 MHz-es órajelén jár
 ;   Multichip: "SndMx",  SN76489 a +0, SAA1099 a +2/+3, OPL2 a +4/+5 porton
 ;   TVC256k++: "256k++", vSID (C64 SID-emuláció): a kártya E0h+n regiszterei,
 ;              a +0 portra a regiszter sorszáma, a +1-re az érték
@@ -60,8 +62,12 @@ detect_card:
             jr z, .found
             ld hl, name_joysn
             call find_card
+            jr nz, .nogc
+            ld hl, sn_gc            ; GameCard: a hangchipet be kell kapcsolni, és a TVC órajelén jár
+            ld (hl), 1
             ld b, CARD_SN
-            jr z, .found
+            jr .found
+.nogc:
             ENDIF
             xor a
             ld (card_type), a
@@ -378,16 +384,29 @@ mul16:
 ; 3 579 545 Hz) és egy zajcsatorna; hangerő: 4 bites csillapítás, 2 dB-es
 ; lépésekben (0 = leghangosabb, 15 = néma). A zaj-hullámformájú szólam a
 ; zajcsatornán szól.
+; (Multichip: 3 579 545 Hz; GameCard: a TVC órajele, 3 125 000 Hz, ezzel pont 32768)
+; Két írás között legalább 32 órajelnek el kell telnie (a chip ennyi idő alatt veszi át).
 SN_K        equ 37535               ; N = SN_K * mintaosztó / fázisnövekmény
+GC_K        equ 32768
 
 sn_init:
-            ld a, (SONG_DIV)        ; sn_k = SN_K * osztó (24 bit)
+            ld a, (sn_gc)
+            or a
+            jr z, .mc
+            ld a, (card_port)       ; GameCard: a vezérlőregiszter b3-ja kapcsolja be a hangchipet
+            add a, 0Fh              ; (b2-b0 = 7: az EPROM-lap marad, ami induláskor)
+            ld c, a
+            ld a, 0Fh
+            out (c), a
+            ld de, GC_K
+            jr .k
+.mc:        ld de, SN_K
+.k:         ld a, (SONG_DIV)        ; sn_k = K * osztó (24 bit)
             ld b, a
             xor a
             ld hl, 0
             ld c, 0
-.m:         ld de, SN_K
-            add hl, de
+.m:         add hl, de
             adc a, c
             djnz .m
             ld (sn_k), hl
@@ -396,17 +415,17 @@ sn_init:
             ld c, a
             ld a, 0E4h              ; zaj: fehér, a leggyorsabb
             out (c), a
+            ex (sp), hl             ; (várakozás a következő írásig)
+            ex (sp), hl
 sn_silence:
             ld a, (card_port)
             ld c, a
-            ld a, 9Fh               ; mind a négy csatorna néma
-            out (c), a
-            ld a, 0BFh
-            out (c), a
-            ld a, 0DFh
-            out (c), a
-            ld a, 0FFh
-            out (c), a
+            ld a, 9Fh               ; mind a négy csatorna néma: 9F, BF, DF, FF
+.s:         out (c), a
+            ex (sp), hl             ; (várakozás a következő írásig)
+            ex (sp), hl
+            add a, 20h
+            jr nc, .s
             ret
 
 sn_update:
@@ -515,6 +534,7 @@ sn_update:
 sn_att:     db 15, 12, 9, 7, 6, 5, 4, 3, 3, 2, 2, 1, 1, 1, 0, 0
 sn_k:       ds 3
 sn_noise:   db 0
+sn_gc:      db 0                    ; 1: GameCard (nem Multichip)
             ENDIF
 
             IF FEAT_SID
